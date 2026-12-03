@@ -1,5 +1,4 @@
 (() => {
-    const PAGE_SIZE = 12;
     const API_URL = "/api/products";
     const body = document.body;
     const productGrid = document.getElementById("product-grid");
@@ -153,7 +152,6 @@
         const url = new URL(API_URL, window.location.origin);
         url.searchParams.set("category", selectedCategory);
         url.searchParams.set("page", String(currentPage));
-        url.searchParams.set("page_size", String(PAGE_SIZE));
 
         try {
             const response = await fetch(url, {
@@ -181,10 +179,7 @@
 
             currentPage = Math.max(1, Number(data.page) || currentPage);
             const totalItems = Math.max(0, Number(data.total_items) || 0);
-            totalPages = Math.max(
-                1,
-                Number(data.total_pages) || Math.ceil(totalItems / PAGE_SIZE),
-            );
+            totalPages = Math.max(1, Number(data.total_pages) || 1);
             currentPage = Math.min(currentPage, totalPages);
             productCount.textContent = `${totalItems} ${totalItems === 1 ? "piece" : "pieces"}`;
             catalogDescription.textContent = selectedCategory === "All"

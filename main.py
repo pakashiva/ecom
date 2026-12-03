@@ -6,7 +6,8 @@ from app_config import app , jwt , redis_client
 from flask_jwt_extended import (
     create_access_token , set_access_cookies , jwt_required,
     unset_jwt_cookies  , get_jwt, get_jwt_identity)
-import time , json
+from redis.exceptions import RedisError
+import time , json, random
 from decimal import Decimal, InvalidOperation
 
 # =====================================================
@@ -97,6 +98,38 @@ def get_page_data(page:int , page_size:int , category:str):
         page_size=page_size,
         total_items=total_items,
         total_pages=total_pages,
+        )
+
+
+def refresh_catalog_cache_for_products(product_ids: set[int]):
+    cache_pattern = "cache:catalog:v2:*"
+    cache_prefix = "cache:catalog:v2:"
+
+    if not product_ids:
+        return
+
+    for cache_key in redis_client.scan_iter(match=cache_pattern):
+        cached_data = redis_client.get(cache_key)
+        if cached_data is None:
+            continue
+
+        page_data = json.loads(cached_data)
+        if not any(
+            int(item["product_id"]) in product_ids
+            for item in page_data.get("items", [])
+        ):
+            continue
+
+        category, page_value = cache_key[len(cache_prefix):].rsplit(":page:", 1)
+        fresh_response = get_page_data(
+            page=int(page_value),
+            page_size=10,
+            category=category,
+        )
+        redis_client.set(
+            cache_key,
+            fresh_response.get_data(as_text=True),
+            ex=120 + random.randint(0, 60),
         )
 
 
@@ -322,6 +355,7 @@ def check_out():
         total_amount = Decimal(str(data["total_amount"]))
         items = data["items"]
         order_ids = {int(item["order_id"]) for item in items}
+        product_ids = {int(item["product_id"]) for item in items}
         order_id = min(order_ids)
 
         with engine.begin() as connection:
@@ -361,6 +395,12 @@ def check_out():
                     )
                     .returning(products.c.product_id)
                 ).scalar_one()
+
+        try:
+            refresh_catalog_cache_for_products(product_ids)
+        except Exception:
+            # Checkout is committed; the catalog entries still have a TTL.
+            app.logger.exception("Could not refresh catalog cache after checkout")
 
         return jsonify(
             message="Order placed successfully",
@@ -493,12 +533,45 @@ def add_funds():
 
 @app.route('/api/products' , methods = ['GET'])
 def get_list():
-
     page = int(request.args.get("page" , "1"))
-    page_size = int(request.args.get("page_size" , "12"))
+    page_size = 10
     category = request.args.get("category" , "All")
 
-    return get_page_data(page=page , page_size=page_size , category=category)
+    cache_key = f"cache:catalog:v2:{category}:page:{page}"
+
+    redis_available = True
+    try:
+        cached = redis_client.get(cache_key)
+    except RedisError:
+        app.logger.warning(
+            "Redis unavailable; reading catalog from PostgreSQL",
+            exc_info=True,
+        )
+        cached = None
+        redis_available = False
+
+    if cached is not None:
+        app.logger.debug("Catalog cache hit: %s", cache_key)
+        return jsonify(json.loads(cached))
+
+    app.logger.debug("Catalog cache miss: %s", cache_key)
+
+    response = get_page_data(page=page , page_size=page_size , category=category)
+
+    if redis_available:
+        try:
+            redis_client.set(
+                cache_key,
+                response.get_data(as_text=True),
+                ex=120 + random.randint(0, 60),
+            )
+        except RedisError:
+            app.logger.warning(
+                "Could not cache catalog response; returning PostgreSQL result",
+                exc_info=True,
+            )
+
+    return response
 
 # GET /inventory
 
@@ -564,14 +637,24 @@ def update_products(product_id):
     try:
         with engine.begin() as connection:
             connection.execute(stmt)
-
-            return jsonify({"message":"Product updated",
-                            "product":{"price":price,
-                                    "stock_quantity":stock_quantity}})
-        
     except Exception as e:
+        app.logger.exception("Product update failed")
+        return jsonify({"message": str(e)}), 500
 
-        return jsonify({"message" : str(e)})
+    try:
+        refresh_catalog_cache_for_products({product_id})
+    except Exception:
+        # The database update is already committed. Its cache entry will expire
+        # by TTL if Redis refresh fails.
+        app.logger.exception("Could not refresh catalog cache after product update")
+
+    return jsonify({
+        "message": "Product updated",
+        "product": {
+            "price": str(price),
+            "stock_quantity": stock_quantity,
+        },
+    })
 
 # Login , singup , logout
 
