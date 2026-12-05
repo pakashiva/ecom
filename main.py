@@ -9,6 +9,8 @@ from flask_jwt_extended import (
 from redis.exceptions import RedisError
 import time , json, random
 from decimal import Decimal, InvalidOperation
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
 
 # =====================================================
 # Helping functions
@@ -100,6 +102,16 @@ def get_page_data(page:int , page_size:int , category:str):
         total_pages=total_pages,
         )
 
+# ====================================================
+# Flask rate-limiter 
+limter = Limiter(
+    get_remote_address,
+    app=app,
+    default_limits=["200 per day" , "50 per hour"],
+    storage_uri="redis://localhost:6370",
+#     strategy="token-bucket"
+)
+
 
 def refresh_catalog_cache_for_products(product_ids: set[int]):
     cache_pattern = "cache:catalog:v2:*"
@@ -133,6 +145,13 @@ def refresh_catalog_cache_for_products(product_ids: set[int]):
         )
 
 
+@app.errorhandler(404)
+def handle_not_found(_error):
+    if request.path.startswith("/api/"):
+        return jsonify(error="Not found"), 404
+    return render_template("404.html"), 404
+
+
 
 @app.route("/")
 @jwt_required(optional=True)
@@ -142,6 +161,7 @@ def home():
     return render_template("index.html", logged_in=user_id is not None, is_admin=is_admin)
 
 @app.route("/orders")
+@limter.limit("4 per minute")
 @jwt_required()
 def my_orders():
     is_admin = bool(authorizeUser(int(get_jwt_identity())))
@@ -149,6 +169,7 @@ def my_orders():
 
 #GET /api/cart
 @app.route("/api/cart" , methods = ['GET'])
+@limter.limit("4 per minute")
 @jwt_required()
 def get_cart_items():
 
@@ -659,6 +680,7 @@ def update_products(product_id):
 # Login , singup , logout
 
 @app.route('/login' , methods = ['GET' , 'POST'])
+@limter.limit("3 per minute")
 def login():
 
     if request.method == 'POST':
@@ -696,6 +718,7 @@ def login():
 
 
 @app.route('/signup' , methods = ['GET' , 'POST'])
+@limter.limit("3 per minute")
 def signup():
 
     if request.method == 'POST':
@@ -734,6 +757,7 @@ def signup():
     return render_template("signup.html")
 
 @app.route("/logout" , methods = ['POST'])
+@limter.limit("3 per minute")
 @jwt_required()
 def logout():
     token =  get_jwt()

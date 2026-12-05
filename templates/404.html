@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f7f7f2">
+    <title>Page not found — Common Goods</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/store.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/not_found.css') }}">
+</head>
+<body>
+    <header class="site-header not-found-header">
+        <a class="wordmark" href="/" aria-label="Common Goods home">
+            <span class="wordmark-mark">c.</span>
+            <span>common<span class="wordmark-light">goods</span></span>
+        </a>
+        <a class="login-link" href="/">Back to shop</a>
+    </header>
+
+    <main class="not-found-main">
+        <div class="not-found-art" aria-hidden="true">
+            <span class="not-found-orbit"></span>
+            <span class="not-found-number">404</span>
+            <span class="not-found-mark">c.</span>
+        </div>
+        <section class="not-found-copy" aria-labelledby="not-found-title">
+            <p class="eyebrow"><span class="eyebrow-line"></span> Wrong turn</p>
+            <h1 id="not-found-title">This page isn’t on our shelves.</h1>
+            <p>The address may be incorrect, or the page may have moved.</p>
+            <a class="button button-dark" href="/">Return to the collection <span aria-hidden="true">→</span></a>
+        </section>
+    </main>
+
+    <footer class="site-footer not-found-footer">
+        <a class="wordmark footer-wordmark" href="/"><span class="wordmark-mark">c.</span><span>common<span class="wordmark-light">goods</span></span></a>
+        <p>Thoughtful things for everyday.</p>
+        <span>© 2026 Common Goods</span>
+    </footer>
+</body>
+</html>
